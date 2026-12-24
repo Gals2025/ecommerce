@@ -471,7 +471,7 @@ export const receivingSchema = z.object({
   locationId: z.string().uuid(),
   qty: z.number().int().positive().max(100000),
   unitCost: z.number().int().min(0).nullable().optional(), // centavos
-  supplierId: z.string().uuid().nullable().optional(),
+  supplierId: z.uuid("Please select a supplier."),
   reference: z.string().max(200).nullable().optional(),
   notes: z.string().max(500).nullable().optional(),
 });

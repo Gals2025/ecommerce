@@ -20,7 +20,7 @@ export function VariantPicker({ variants, ...props }: PickerProps & { variants: 
 }
 
 export function SupplierPicker({ suppliers, ...props }: PickerProps & { suppliers: { id: string; name: string }[] }) {
-  return <InventoryPicker label="Supplier" placeholder="Search suppliers (optional)" options={suppliers} {...props} />;
+  return <InventoryPicker label="Supplier" placeholder="Search suppliers…" options={suppliers} required {...props} />;
 }
 
 type Option = { id: string; name: string; sku?: string };
@@ -36,7 +36,8 @@ function InventoryPicker({
   onChange,
   placeholder,
   disabled = false,
-}: PickerProps & { options: Option[]; label: string }) {
+  required = false,
+}: PickerProps & { options: Option[]; label: string; required?: boolean }) {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const [highlight, setHighlight] = useState(0);
@@ -85,6 +86,10 @@ function InventoryPicker({
           aria-autocomplete="list"
           autoComplete="off"
           disabled={disabled}
+          required={required}
+          onInvalid={(e) => {
+            if (required && !selected) e.currentTarget.setCustomValidity(`Please select a ${noun}.`);
+          }}
           placeholder={selected && !open ? optionLabel(selected) : placeholder}
           value={!open && selected ? optionLabel(selected) : query}
           onFocus={() => {
@@ -93,7 +98,7 @@ function InventoryPicker({
           }}
           onChange={(e) => {
             // An unfinished search must not silently submit as an empty selection.
-            e.target.setCustomValidity(e.target.value ? `Choose a ${noun} from the list or clear the search.` : "");
+            e.target.setCustomValidity(e.target.value ? `Choose a ${noun} from the list.` : "");
             setQuery(e.target.value);
             setOpen(true);
             setHighlight(0);

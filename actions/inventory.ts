@@ -81,24 +81,26 @@ export async function setLocationActive(id: string, active: boolean) {
 
 export async function receiveStockAction(input: unknown) {
   const session = await requirePermission("inventory.adjust");
-  const data = receivingSchema.parse(input);
+  const parsed = receivingSchema.safeParse(input);
+  if (!parsed.success) {
+    const issue = parsed.error.issues.find((issue) => issue.path[0] === "supplierId");
+    if (issue) return { error: issue.message };
+    throw parsed.error;
+  }
+  const data = parsed.data;
   const loc = await db.select().from(inventoryLocations).where(eq(inventoryLocations.id, data.locationId)).limit(1);
   if (!loc[0]) throw new Error("Location not found");
   if (!loc[0].isActive) throw new Error("Cannot receive into an inactive location");
   const result = await db.transaction(async (tx) => {
-    let supplier: string | null = null;
-    if (data.supplierId) {
-      // Hold the name and active status stable until the receipt commits.
-      const [row] = await tx.select({ name: suppliers.name }).from(suppliers)
-        .where(and(eq(suppliers.id, data.supplierId), eq(suppliers.isActive, true)))
-        .for("share");
-      if (!row) return { error: "Supplier is no longer available. Select another or leave the field blank." };
-      supplier = row.name;
-    }
+    // Hold the name and active status stable until the receipt commits.
+    const [supplier] = await tx.select({ name: suppliers.name }).from(suppliers)
+      .where(and(eq(suppliers.id, data.supplierId), eq(suppliers.isActive, true)))
+      .for("share");
+    if (!supplier) return { error: "Supplier is no longer available. Select another supplier." };
     const receipt = {
       unitCost: data.unitCost ?? null,
-      supplierId: data.supplierId ?? null,
-      supplier,
+      supplierId: data.supplierId,
+      supplier: supplier.name,
       reference: data.reference ?? null,
     };
     await receiveStock(tx, data.variantId, data.locationId, data.qty, {

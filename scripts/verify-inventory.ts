@@ -52,9 +52,12 @@ check("supplier trims fields and normalizes missing contacts", supplier.name ===
 check("supplier requires a name", !supplierSchema.safeParse({ name: "  " }).success);
 check("supplier rejects invalid email", !supplierSchema.safeParse({ name: "Court", email: "invalid" }).success);
 const receipt = { variantId: crypto.randomUUID(), locationId: crypto.randomUUID(), qty: 1 };
-check("receipt accepts supplier UUID or no supplier", receivingSchema.safeParse(receipt).success &&
-  receivingSchema.safeParse({ ...receipt, supplierId: null }).success &&
+check("receipt accepts supplier UUID without optional fields",
   receivingSchema.safeParse({ ...receipt, supplierId: crypto.randomUUID() }).success);
+check("receipt requires supplier selection", !receivingSchema.safeParse(receipt).success &&
+  !receivingSchema.safeParse({ ...receipt, supplierId: null }).success &&
+  !receivingSchema.safeParse({ ...receipt, supplierId: "" }).success &&
+  !receivingSchema.safeParse({ ...receipt, supplier: "Free text" }).success);
 check("receipt rejects invalid supplier ID", !receivingSchema.safeParse({ ...receipt, supplierId: "test" }).success);
 
 // --- DB-backed concurrency tests ---------------------------------------------
