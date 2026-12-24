@@ -458,7 +458,7 @@ const optionalSupplierField = (max: number) =>
   z.string().trim().max(max).nullish().transform((value) => value || null);
 
 export const supplierSchema = z.object({
-  name: z.string().trim().min(1, "Supplier name is required").max(200),
+  name: z.string().trim().overwrite((name) => name.replace(/\s+/g, " ")).min(1, "Supplier name is required").max(200),
   contactPerson: optionalSupplierField(200),
   phone: optionalSupplierField(50),
   email: optionalSupplierField(254).pipe(z.email("Enter a valid email address").nullable()),

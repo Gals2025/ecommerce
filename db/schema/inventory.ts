@@ -1,5 +1,7 @@
 import {
   pgTable,
+  pgView,
+  type AnyPgColumn,
   text,
   integer,
   boolean,
@@ -18,6 +20,7 @@ export const suppliers = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     name: text("name").notNull(),
+    mergedIntoId: uuid("merged_into_id").references((): AnyPgColumn => suppliers.id),
     contactPerson: text("contact_person"),
     phone: text("phone"),
     email: text("email"),
@@ -29,9 +32,35 @@ export const suppliers = pgTable(
   },
   (t) => [
     check("suppliers_name_ck", sql`length(trim(${t.name})) > 0`),
-    uniqueIndex("suppliers_name_uidx").on(sql`lower(trim(${t.name}))`),
+    check("suppliers_merge_ck", sql`${t.mergedIntoId} IS NULL OR (${t.mergedIntoId} <> ${t.id} AND NOT ${t.isActive})`),
+    index("suppliers_merged_into_idx").on(t.mergedIntoId),
+    uniqueIndex("suppliers_name_uidx").on(sql`lower(trim(${t.name}))`).where(sql`${t.mergedIntoId} IS NULL`),
   ]
 );
+
+export const supplierAliases = pgTable("supplier_aliases", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  supplierId: uuid("supplier_id").references(() => suppliers.id),
+  reservesKey: boolean("reserves_key").notNull().default(true),
+}, (t) => [
+  uniqueIndex("supplier_alias_exact_uidx").on(sql`lower(supplier_trim(${t.name}))`),
+  uniqueIndex("supplier_alias_key_uidx").on(sql`supplier_key(${t.name})`).where(sql`${t.reservesKey}`),
+  index("supplier_alias_owner_idx").on(t.supplierId),
+]);
+
+// Defined in migration 0018. One row per positive stock receipt, including opening stock.
+export const supplierReceipts = pgView("supplier_receipts", {
+  id: uuid("id").notNull(),
+  variantId: uuid("variant_id").notNull(),
+  qtyOnHandChange: integer("qty_on_hand_change").notNull(),
+  unitCost: integer("unit_cost"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+  reference: text("reference"),
+  supplierId: uuid("supplier_id"),
+  supplier: text("supplier"),
+  aliasId: uuid("alias_id"),
+}).existing();
 
 export const inventoryLocations = pgTable(
   "inventory_locations",

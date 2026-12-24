@@ -1,5 +1,6 @@
 import { db } from "@/db";
-import { inventoryLocations, products, productVariants, suppliers } from "@/db/schema";
+import { inventoryLocations, products, productVariants } from "@/db/schema";
+import { receivingOptions } from "@/features/suppliers/service";
 import { asc, eq } from "drizzle-orm";
 import { PageHeader } from "@/components/admin/page-header";
 import { PageGuard } from "@/components/admin/page-guard";
@@ -23,8 +24,7 @@ export default async function ReceivingPage() {
       .from(inventoryLocations)
       .where(eq(inventoryLocations.isActive, true))
       .orderBy(asc(inventoryLocations.code));
-    activeSuppliers = await db.select({ id: suppliers.id, name: suppliers.name })
-      .from(suppliers).where(eq(suppliers.isActive, true)).orderBy(asc(suppliers.name));
+    activeSuppliers = await receivingOptions();
   } catch {
     return <DbUnreachable />;
   }

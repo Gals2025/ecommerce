@@ -1,4 +1,5 @@
 "use client";
+import type { SupplierOption } from "@/lib/suppliers";
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -12,7 +13,7 @@ export type LocOption = { id: string; code: string; name: string };
 export function ReceivingForm({ variants, locations, suppliers }: {
   variants: StockOption[];
   locations: LocOption[];
-  suppliers: { id: string; name: string }[];
+  suppliers: SupplierOption[];
 }) {
   const router = useRouter();
   const [variantId, setVariantId] = useState("");

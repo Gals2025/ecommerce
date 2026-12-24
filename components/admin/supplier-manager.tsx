@@ -6,9 +6,7 @@ import { Button, Input, Select, Textarea } from "@/components/ui";
 import { StatusBadge } from "@/components/ui/badge";
 import { ConfirmationDialog, Dialog } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
-import type { SupplierInput } from "@/validators";
-
-type SupplierRow = SupplierInput & { id: string; isActive: boolean };
+import { matchesSupplier, type SupplierRow } from "@/lib/suppliers";
 
 export function SupplierManager({ rows, canManage }: { rows: SupplierRow[]; canManage: boolean }) {
   const [query, setQuery] = useState("");
@@ -17,12 +15,13 @@ export function SupplierManager({ rows, canManage }: { rows: SupplierRow[]; canM
   const [deactivating, setDeactivating] = useState<SupplierRow | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  const [warning, setWarning] = useState<{ token: string; names: string[] } | null>(null);
   const [message, setMessage] = useState("");
   const editing = editor === "new" ? null : editor;
   const search = query.trim().toLowerCase();
   const visible = rows.filter((row) =>
     (status === "all" || row.isActive === (status === "active")) &&
-    [row.name, row.contactPerson, row.email, row.phone].some((s) => s?.toLowerCase().includes(search))
+    (matchesSupplier(row, search) || [row.contactPerson, row.email, row.phone].some((s) => s?.toLowerCase().includes(search)))
   );
 
   const close = useCallback(() => {
@@ -35,6 +34,7 @@ export function SupplierManager({ rows, canManage }: { rows: SupplierRow[]; canM
   function openEditor(row: SupplierRow | "new") {
     setMessage("");
     setError("");
+    setWarning(null);
     setEditor(row);
   }
 
@@ -44,7 +44,8 @@ export function SupplierManager({ rows, canManage }: { rows: SupplierRow[]; canM
     setError("");
     setPending(true);
     try {
-      const result = editing ? await updateSupplier(editing.id, input) : await createSupplier(input);
+      const result = editing ? await updateSupplier(editing.id, input, warning?.token) : await createSupplier(input, warning?.token);
+      setWarning("warning" in result && result.warning ? result.warning : null);
       if (result.error) return setError(result.error);
       setEditor(null);
       setQuery("");
@@ -106,7 +107,8 @@ export function SupplierManager({ rows, canManage }: { rows: SupplierRow[]; canM
               {visible.map((row) => (
                 <tr key={row.id} className="block space-y-2 p-4 align-top break-words md:table-row md:space-y-0 md:p-0">
                   <td className="block md:table-cell md:p-4">
-                    <p className="font-semibold">{row.name}</p>
+                    <p className="whitespace-pre-wrap font-semibold">{row.name}</p>
+                    {row.aliases.length > 0 && <p className="text-xs text-stone-500">Also known as {row.aliases.join(", ")}</p>}
                     {row.address && <p className="whitespace-pre-line text-stone-600">{row.address}</p>}
                     {row.notes && (
                       <details className="mt-1 text-xs text-stone-600">
@@ -142,7 +144,7 @@ export function SupplierManager({ rows, canManage }: { rows: SupplierRow[]; canM
       <Dialog open={!!editor} onClose={close} title={editing ? "Edit supplier" : "Add supplier"}>
         <form onSubmit={save} className="max-h-[70dvh] space-y-3 overflow-y-auto p-1 text-sm">
           <label className="block">Supplier name *
-            <Input name="name" required maxLength={200} defaultValue={editing?.name} />
+            <Input name="name" required disabled={pending} maxLength={200} defaultValue={editing?.name} onChange={() => { setWarning(null); setError(""); }} />
           </label>
           <label className="block">Contact person
             <Input name="contactPerson" maxLength={200} defaultValue={editing?.contactPerson ?? ""} />
@@ -160,9 +162,12 @@ export function SupplierManager({ rows, canManage }: { rows: SupplierRow[]; canM
             <Textarea name="notes" rows={2} maxLength={1000} defaultValue={editing?.notes ?? ""} />
           </label>
           {error && <p role="alert" className="text-red-700">{error}</p>}
+          {warning && <ul className="list-inside list-disc break-words rounded-lg bg-amber-50 p-3">
+            {warning.names.map((name) => <li key={name}>{name}</li>)}
+          </ul>}
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" disabled={pending} onClick={close}>Cancel</Button>
-            <Button type="submit" disabled={pending}>{pending ? "Saving…" : "Save supplier"}</Button>
+            <Button type="submit" disabled={pending}>{pending ? "Saving…" : warning ? "Confirm distinct supplier" : "Save supplier"}</Button>
           </div>
         </form>
       </Dialog>

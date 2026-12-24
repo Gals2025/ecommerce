@@ -64,8 +64,8 @@ export default async function InventoryReportPage({
       <section className="mt-4 rounded border p-3">
         <h2 className="font-medium">Current inventory</h2>
         <p className="mt-1 text-xs text-gray-500">
-          Unit cost is the weighted average over receipt layers. Layers show receipt totals
-          across all locations — not remaining stock per cost (sales deplete the shared balance).
+          Unit cost uses all costed receipts. Up to 10 groups show quantities received across all locations
+          by supplier and cost. Sales reduce the shared balance.
         </p>
         <div className="mt-2 overflow-x-auto">
           <table className="w-full text-sm">

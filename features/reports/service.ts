@@ -1,4 +1,4 @@
-import { db } from "@/db";
+import { db, type DbClient } from "@/db";
 import {
   orders,
   orderItems,
@@ -13,9 +13,10 @@ import {
   membershipTiers,
   inventoryBalances,
   inventoryMovements,
+  supplierReceipts,
   promotions,
 } from "@/db/schema";
-import { desc, gte, gt, lt, and, eq, inArray, sql } from "drizzle-orm";
+import { desc, gte, lt, and, eq, inArray, sql } from "drizzle-orm";
 import { bucketKey, bucketRange, isLowStock, isOutOfStock, isRevenueOrder, weightedAverageCost, type Bucket } from "@/lib/reports";
 
 export type DateRange = { from: Date; to: Date }; // [from, to)
@@ -165,8 +166,8 @@ export type StockRow = {
   value: number;
 };
 
-export async function getInventorySnapshot(): Promise<StockRow[]> {
-  const rows = await db
+export async function getInventorySnapshot(client: DbClient = db): Promise<StockRow[]> {
+  const rows = await client
     .select({
       variantId: inventoryBalances.variantId,
       sku: productVariants.sku,
@@ -210,25 +211,18 @@ export async function getInventorySnapshot(): Promise<StockRow[]> {
   const variantIds = [...agg.keys()];
   const layersByVariant = new Map<string, ReceiptCostLayer[]>();
   if (variantIds.length > 0) {
-    const layerRows = await db
+    const layerRows = await client
       .select({
-        variantId: inventoryMovements.variantId,
-        unitCost: inventoryMovements.unitCost,
-        supplier: inventoryMovements.supplier,
-        qtyReceived: sql<number>`COALESCE(SUM(${inventoryMovements.qtyOnHandChange}), 0)`,
-        lastReceivedAt: sql<Date>`MAX(${inventoryMovements.createdAt})`,
-        reference: sql<string | null>`MAX(${inventoryMovements.reference})`,
+        variantId: supplierReceipts.variantId,
+        unitCost: supplierReceipts.unitCost,
+        supplier: supplierReceipts.supplier,
+        qtyReceived: sql<number>`COALESCE(SUM(${supplierReceipts.qtyOnHandChange}), 0)`,
+        lastReceivedAt: sql<Date>`MAX(${supplierReceipts.createdAt})`,
+        reference: sql<string | null>`MAX(${supplierReceipts.reference})`,
       })
-      .from(inventoryMovements)
-      .where(
-        and(
-          inArray(inventoryMovements.variantId, variantIds.slice(0, 1000)),
-          inArray(inventoryMovements.reason, ["STOCK_RECEIVED", "OPENING_STOCK"]),
-          gt(inventoryMovements.qtyOnHandChange, 0)
-        )
-      )
-      .groupBy(inventoryMovements.variantId, inventoryMovements.unitCost, inventoryMovements.supplier)
-      .limit(2000);
+      .from(supplierReceipts)
+      .where(inArray(supplierReceipts.variantId, variantIds))
+      .groupBy(supplierReceipts.variantId, supplierReceipts.unitCost, supplierReceipts.supplierId, supplierReceipts.supplier);
     for (const l of layerRows) {
       const qty = Number(l.qtyReceived ?? 0);
       if (!Number.isFinite(qty) || qty <= 0) continue;
@@ -244,12 +238,13 @@ export async function getInventorySnapshot(): Promise<StockRow[]> {
     }
   }
   for (const s of agg.values()) {
-    const layers = (layersByVariant.get(s.variantId) ?? [])
-      .sort((a, b) =>
-        a.unitCost == null ? 1 : b.unitCost == null ? -1 : a.unitCost - b.unitCost
-      )
-      .slice(0, 10);
-    const wac = weightedAverageCost(layers);
+    // The display cap must never change valuation when supplier groups merge.
+    const allLayers = layersByVariant.get(s.variantId) ?? [];
+    const wac = weightedAverageCost(allLayers);
+    const layers = allLayers.sort((a, b) =>
+      (a.unitCost ?? Infinity) - (b.unitCost ?? Infinity) ||
+      (a.supplier ?? "").localeCompare(b.supplier ?? "")
+    ).slice(0, 10);
     const staticCost = fallback.get(s.variantId) ?? null;
     const effective = wac ?? staticCost ?? 0;
     s.costLayers = layers;

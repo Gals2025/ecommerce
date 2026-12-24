@@ -2,6 +2,7 @@
 import { useId, useMemo, useRef, useState } from "react";
 import { Search, X } from "lucide-react";
 import { Input } from "@/components/ui";
+import { matchesSupplier, type SupplierOption } from "@/lib/suppliers";
 import { cn } from "@/lib/cn";
 import type { StockOption } from "./receiving-form";
 
@@ -19,11 +20,11 @@ export function VariantPicker({ variants, ...props }: PickerProps & { variants: 
   return <InventoryPicker label="Variant" placeholder="Search product or SKU…" options={options} {...props} />;
 }
 
-export function SupplierPicker({ suppliers, ...props }: PickerProps & { suppliers: { id: string; name: string }[] }) {
+export function SupplierPicker({ suppliers, ...props }: PickerProps & { suppliers: SupplierOption[] }) {
   return <InventoryPicker label="Supplier" placeholder="Search suppliers…" options={suppliers} required {...props} />;
 }
 
-type Option = { id: string; name: string; sku?: string };
+type Option = { id: string; name: string; sku?: string; aliases?: string[] };
 
 function optionLabel(option: Option) {
   return option.sku ? `${option.name} — ${option.sku}` : option.name;
@@ -49,7 +50,7 @@ function InventoryPicker({
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return options;
-    return options.filter((v) => `${v.name} ${v.sku ?? ""}`.toLowerCase().includes(q));
+    return options.filter((v) => v.aliases ? matchesSupplier({ ...v, aliases: v.aliases }, q) : `${v.name} ${v.sku ?? ""}`.toLowerCase().includes(q));
   }, [options, query]);
 
   const visible = filtered.slice(0, RENDER_LIMIT);

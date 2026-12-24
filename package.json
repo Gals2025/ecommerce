@@ -13,6 +13,7 @@
     "db:seed": "tsx db/seed.ts",
     "db:make-admin": "tsx scripts/make-admin.ts",
     "db:backfill-sku": "tsx scripts/backfill-sku.ts",
+    "test:suppliers": "node --import tsx scripts/verify-suppliers.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -36,6 +37,7 @@
     "zod": "^4.6.2"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
     "@tailwindcss/postcss": "^4",
     "@types/bcryptjs": "^2.4.6",
     "@types/node": "^20.19.43",

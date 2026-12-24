@@ -120,6 +120,13 @@
       "when": 1798106400000,
       "tag": "0017_suppliers",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798156800000,
+      "tag": "0018_supplier_consolidation",
+      "breakpoints": true
     }
   ]
 }

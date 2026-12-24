@@ -1,6 +1,6 @@
-import { and, asc, eq, gt, inArray, max, sql, sum } from "drizzle-orm";
+import { asc, eq, max, sum } from "drizzle-orm";
 import { db } from "@/db";
-import { inventoryMovements, products, productVariants } from "@/db/schema";
+import { supplierReceipts, products, productVariants } from "@/db/schema";
 import { PageGuard } from "@/components/admin/page-guard";
 import { PageHeader } from "@/components/admin/page-header";
 import Link from "next/link";
@@ -26,25 +26,21 @@ export default function BySupplierPage() {
 }
 
 async function SupplierReceipts() {
-  const supplier = sql<string>`coalesce(nullif(trim(${inventoryMovements.supplier}), ''), 'Unknown supplier')`;
   let rows;
   try {
     rows = await db
       .select({
-        supplier,
+        supplier: supplierReceipts.supplier,
+        supplierId: supplierReceipts.supplierId,
         productName: products.name,
         sku: productVariants.sku,
-        received: sum(inventoryMovements.qtyOnHandChange).mapWith(Number),
-        lastReceived: max(inventoryMovements.createdAt),
+        received: sum(supplierReceipts.qtyOnHandChange).mapWith(Number),
+        lastReceived: max(supplierReceipts.createdAt),
       })
-      .from(inventoryMovements)
-      .innerJoin(productVariants, eq(inventoryMovements.variantId, productVariants.id))
+      .from(supplierReceipts)
+      .innerJoin(productVariants, eq(supplierReceipts.variantId, productVariants.id))
       .innerJoin(products, eq(productVariants.productId, products.id))
-      .where(and(
-        inArray(inventoryMovements.reason, ["STOCK_RECEIVED", "OPENING_STOCK"]),
-        gt(inventoryMovements.qtyOnHandChange, 0),
-      ))
-      .groupBy(supplier, products.name, productVariants.sku)
+      .groupBy(supplierReceipts.supplierId, supplierReceipts.supplier, products.name, productVariants.sku)
       .orderBy(asc(products.name), asc(productVariants.sku));
   } catch {
     return <DbUnreachable />;
@@ -54,18 +50,19 @@ async function SupplierReceipts() {
     return <EmptyState title="No receipts yet" description="Supplier totals appear after receiving stock." />;
   }
 
-  const groups = new Map<string, { lines: typeof rows; total: number }>();
+  const groups = new Map<string, { name: string; lines: typeof rows; total: number }>();
   for (const row of rows) {
-    const group = groups.get(row.supplier) ?? { lines: [], total: 0 };
+    const key = row.supplierId ?? JSON.stringify(row.supplier);
+    const group = groups.get(key) ?? { name: row.supplier ?? "Unknown supplier", lines: [], total: 0 };
     group.lines.push(row);
     group.total += row.received;
-    groups.set(row.supplier, group);
+    groups.set(key, group);
   }
 
   return (
     <div className="space-y-4">
-      {[...groups].sort(([a], [b]) => a.localeCompare(b)).map(([name, { lines, total }]) => (
-        <Card key={name}>
+      {[...groups].sort(([, a], [, b]) => a.name.localeCompare(b.name)).map(([key, { name, lines, total }]) => (
+        <Card key={key}>
           <h2 className="break-words font-semibold">{name}</h2>
           <p className="text-xs text-gray-500">
             {lines.length} {lines.length === 1 ? "SKU" : "SKUs"} • {total} {total === 1 ? "unit" : "units"} received

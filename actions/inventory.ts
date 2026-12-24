@@ -2,7 +2,7 @@
 
 import { db } from "@/db";
 import { inventoryLocations, suppliers } from "@/db/schema";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { requireAdmin, requirePermission, requireStaff } from "@/lib/rbac";
@@ -94,7 +94,7 @@ export async function receiveStockAction(input: unknown) {
   const result = await db.transaction(async (tx) => {
     // Hold the name and active status stable until the receipt commits.
     const [supplier] = await tx.select({ name: suppliers.name }).from(suppliers)
-      .where(and(eq(suppliers.id, data.supplierId), eq(suppliers.isActive, true)))
+      .where(and(eq(suppliers.id, data.supplierId), eq(suppliers.isActive, true), isNull(suppliers.mergedIntoId)))
       .for("share");
     if (!supplier) return { error: "Supplier is no longer available. Select another supplier." };
     const receipt = {
@@ -118,6 +118,7 @@ export async function receiveStockAction(input: unknown) {
   if (result.error) return result;
   revalidatePath("/admin/inventory");
   revalidatePath("/admin/inventory/by-supplier");
+  revalidatePath("/admin/inventory/suppliers/review");
   revalidatePath("/admin/inventory/movements");
   return result;
 }
