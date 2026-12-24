@@ -9,7 +9,7 @@ import {
   productVariants,
   users,
 } from "@/db/schema";
-import { asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, isNull } from "drizzle-orm";
 import type { ExportColumn, ExportRow } from "@/lib/exports";
 import { getInventorySnapshot } from "@/features/reports/service";
 
@@ -99,6 +99,14 @@ export async function getInventoryExportRows(): Promise<ExportRow[]> {
       .innerJoin(productVariants, eq(inventoryBalances.variantId, productVariants.id))
       .innerJoin(products, eq(productVariants.productId, products.id))
       .innerJoin(inventoryLocations, eq(inventoryBalances.locationId, inventoryLocations.id))
+      .where(and(
+        eq(products.status, "active"),
+        eq(products.isActive, true),
+        isNull(products.deletedAt),
+        eq(productVariants.status, "active"),
+        eq(productVariants.isActive, true),
+        isNull(productVariants.deletedAt),
+      ))
       .orderBy(asc(products.name), asc(productVariants.sku))
       .limit(10000),
     getInventorySnapshot().catch(() => []),
