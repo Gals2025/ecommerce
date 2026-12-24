@@ -4,7 +4,7 @@ import { formatPHP, pesosToCentavos } from "../lib/money";
 import { checkoutSchema, phAddressSchema, proofSubmissionSchema, fulfillmentUpdateSchema, paymentDecisionSchema } from "../validators";
 import { canTransitionOrder, canTransitionPayment, canTransitionFulfillment, ORDER_STATUSES } from "../lib/orders";
 import { esc } from "../emails";
-import { resolveMemberPricing, resolvePricedLinesFromCatalog } from "../lib/pricing";
+import { matchesReviewedCart, resolveMemberPricing, resolvePricedLinesFromCatalog } from "../lib/pricing";
 import { isMembershipValid } from "../lib/membership";
 import { evaluateLineStage, evaluateCartStage, type CoreLine, type CorePromo, type CoreCtx } from "../lib/promos";
 import { planAllocations } from "../lib/inventory";
@@ -82,23 +82,37 @@ check("legacy maya rejected", !checkoutSchema.safeParse({ fulfillment: "pickup",
 check("delivery without address rejected", !checkoutSchema.safeParse({ fulfillment: "delivery", paymentMethod: "cod" }).success);
 
 // Batched pricing row resolution (DB-free mirror of calculateCartTotals loader).
-const pricedRows = resolvePricedLinesFromCatalog(
-  [
-    { variantId: "v-base", unitPrice: 0, qty: 2 },
-    { variantId: "v-override", unitPrice: 0, qty: 1 },
-  ],
-  [
-    { id: "v-base", productId: "p-base", sku: "BASE", priceOverride: null },
-    { id: "v-override", productId: "p-override", sku: "OVERRIDE", priceOverride: 89900 },
-  ],
-  [
-    { id: "p-base", name: "Base Product", basePrice: 49900 },
-    { id: "p-override", name: "Override Product", basePrice: 129900 },
-  ]
-);
+const cartLines = [
+  { variantId: "v-base", unitPrice: 0, qty: 2 },
+  { variantId: "v-override", unitPrice: 0, qty: 1 },
+];
+const baseRow = {
+  variant: { id: "v-base", sku: "BASE", priceOverride: null, status: "active", deletedAt: null },
+  product: { id: "p-base", name: "Base Product", basePrice: 49900, status: "active", deletedAt: null },
+};
+const overrideRow = {
+  variant: { id: "v-override", sku: "OVERRIDE", priceOverride: 89900, status: "active", deletedAt: null },
+  product: { id: "p-override", name: "Override Product", basePrice: 129900, status: "active", deletedAt: null },
+};
+const pricedRows = resolvePricedLinesFromCatalog(cartLines, [baseRow, overrideRow]);
 check("batched pricing uses product base price", pricedRows[0].unitPrice === 49900);
 check("batched pricing uses variant override", pricedRows[1].unitPrice === 89900);
 check("batched pricing preserves qty/order", pricedRows[0].qty === 2 && pricedRows[1].sku === "OVERRIDE");
+for (const kind of ["product", "variant"] as const) {
+  for (const status of kind === "product" ? ["draft", "inactive", "archived"] : ["inactive", "archived"]) {
+    const changed = { ...overrideRow, [kind]: { ...overrideRow[kind], status } };
+    const current = resolvePricedLinesFromCatalog(cartLines, [baseRow, changed]);
+    check(`checkout excludes ${status} ${kind} before pricing`, current.length === 1 && current[0].variantId === "v-base");
+    check(`checkout blocks ${kind} changed to ${status} after review`, !matchesReviewedCart(current, pricedRows));
+    check(`checkout accepts reviewed active line with ${status} ${kind} excluded`, matchesReviewedCart(current, [cartLines[0]]));
+  }
+  const deleted = { ...baseRow, [kind]: { ...baseRow[kind], deletedAt: new Date() } };
+  check(`checkout excludes soft-deleted ${kind} and missing rows`, resolvePricedLinesFromCatalog(cartLines, [deleted]).length === 0);
+}
+check("checkout blocks empty orders", !matchesReviewedCart([], []));
+check("checkout blocks newly reactivated items until reviewed", !matchesReviewedCart(pricedRows, [cartLines[0]]));
+check("checkout ignores row order", matchesReviewedCart(pricedRows, [...cartLines].reverse()));
+check("checkout blocks changed quantities", !matchesReviewedCart(pricedRows, [cartLines[0], { ...cartLines[1], qty: 2 }]));
 
 // Promotion math (mirrors services/promos.calcOne for percent/fixed caps)
 function percentOff(subtotal: number, pct: number, cap?: number | null) {

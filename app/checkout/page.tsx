@@ -177,12 +177,14 @@ function CheckoutWizard() {
   }
 
   function placeOrder() {
+    if (!preview?.lines.length) return;
     setSubmitErr("");
     if (!idemKey.current) idemKey.current = crypto.randomUUID();
     const key = idemKey.current;
     start(async () => {
       try {
         const res = await checkout({
+          reviewedLines: preview.lines.map(({ variantId, qty }) => ({ variantId, qty })),
           fulfillment,
           shippingMethodCode: shipCode,
           addressId: addressId ?? undefined,
@@ -193,6 +195,12 @@ function CheckoutWizard() {
           proofUrl: proofUrl.trim() ? proofUrl.trim() : undefined,
           idempotencyKey: key,
         });
+        if ("cartChanged" in res) {
+          setPreview(null);
+          setSubmitErr("Your cart changed. Review the updated items and total before placing your order.");
+          await refreshPreview(appliedPromo);
+          return;
+        }
         setDone({ orderId: res.orderId, orderNo: res.orderNo });
         setStep(STEPS.length); // confirmation
       } catch (e) {
@@ -225,15 +233,20 @@ function CheckoutWizard() {
           </li>
         ))}
       </ol>
-          {ctxErr && <p className="mt-3 text-sm text-red-600" role="alert">{ctxErr}</p>}
+      {ctxErr && <p className="mt-3 text-sm text-red-600" role="alert">{ctxErr}</p>}
+      {preview?.hasUnavailableItems && (
+        <p className="mt-3 text-sm text-amber-800" role="status">
+          Some items are no longer available and have been excluded from checkout.
+        </p>
+      )}
+      {preview && preview.lines.length === 0 && (
+        <p className="mt-2 text-sm">No items available to order. <Link href="/shop" className="underline">Shop</Link></p>
+      )}
 
       {step === 0 && (
         <section className="mt-4">
           <h2 className="font-medium">1. Cart</h2>
           {previewErr && <p className="mt-2 text-sm text-red-600" role="alert">{previewErr}</p>}
-          {preview && preview.lines.length === 0 && (
-            <p className="mt-2 text-sm">Your cart is empty. <Link href="/shop" className="underline">Shop</Link></p>
-          )}
           <ul className="mt-2 space-y-2">
             {(preview?.lines ?? []).map((l) => (
               <li key={l.variantId} className="rounded border p-2 text-sm">
@@ -395,7 +408,12 @@ function CheckoutWizard() {
           </label>
           <div className="mt-3 flex flex-wrap gap-2">
             <Button variant="outline" onClick={() => setStep(4)}>Back</Button>
-            <Button variant="secondary" onClick={() => { refreshPreview(appliedPromo); setStep(6); }}>Review order</Button>
+            <Button variant="secondary" disabled={pending} onClick={() => {
+              setSubmitErr("");
+              setPreview(null);
+              refreshPreview(appliedPromo);
+              setStep(6);
+            }}>Review order</Button>
           </div>
         </section>
       )}
@@ -404,7 +422,7 @@ function CheckoutWizard() {
         <section className="mt-4">
           <h2 className="font-medium">7. Review & submit</h2>
           {previewErr && <p className="mt-2 text-sm text-red-600" role="alert">{previewErr}</p>}
-          {preview && (
+          {preview && preview.lines.length > 0 && (
             <div className="mt-2 rounded border p-3 text-sm">
               <ul className="space-y-1">
                 {preview.lines.map((l) => (

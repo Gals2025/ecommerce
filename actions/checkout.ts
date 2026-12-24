@@ -23,7 +23,7 @@ import { eq, and, or, isNull, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getSession } from "@/lib/rbac";
 import { checkoutSchema, type PhAddress, type ShippingMethodCode } from "@/lib/validations";
-import { calculateCartTotals, allocateDiscounts } from "@/lib/pricing";
+import { calculateCartTotals, allocateDiscounts, matchesReviewedCart } from "@/lib/pricing";
 import { reserveStock, planAllocations } from "@/lib/inventory";
 import { ensureCustomer, tierForSpend } from "@/lib/membership";
 import { recordPromoUsage } from "@/lib/promos";
@@ -109,6 +109,7 @@ export async function previewCheckout(input: { promoCode?: string }) {
   );
   const byVariant = new Map(totals.lines.map((l) => [l.variantId, l]));
   return {
+    hasUnavailableItems: totals.lines.length < items.length,
     lines: priced.map((p) => {
       const base = byVariant.get(p.variantId)!;
       return {
@@ -123,7 +124,7 @@ export async function previewCheckout(input: { promoCode?: string }) {
         lineTotal: p.lineTotal,
       };
     }),
-        subtotal: totals.subtotal,
+    subtotal: totals.subtotal,
     memberDiscount: totals.memberDiscount,
     tierName: totals.tierName,
     membershipNo: totals.membershipNo,
@@ -191,6 +192,8 @@ async function assertPromoLimits(
   }
 }
 
+class CartChangedError extends Error {}
+
 export async function checkout(input: unknown, proofUrlArg?: string) {
   const session = await getSession();
   if (!session?.user) throw new Error("Unauthorized");
@@ -229,8 +232,8 @@ export async function checkout(input: unknown, proofUrlArg?: string) {
       const customer = await ensureCustomer(userId, tx);
       const cart = await tx.select().from(carts).where(eq(carts.customerId, userId)).limit(1);
       if (!cart[0]) throw new Error("Cart is empty");
-      const items = await tx.select().from(cartItems).where(eq(cartItems.cartId, cart[0].id));
-      if (items.length === 0) throw new Error("Cart is empty");
+      const items = await tx.select().from(cartItems).where(eq(cartItems.cartId, cart[0].id)).for("update");
+      if (items.length === 0) throw new CartChangedError();
 
       // Resolve address-book selection (ownership-checked) inside the tx.
       let addressSnapshot: PhAddress | null = data.address ?? null;
@@ -264,6 +267,8 @@ export async function checkout(input: unknown, proofUrlArg?: string) {
         deliveryFee: 0,
         client: tx,
       });
+      // Only the server determines eligibility. Older clients must still match the full cart.
+      if (!matchesReviewedCart(totals.lines, data.reviewedLines ?? items)) throw new CartChangedError();
       if (data.promoCode?.trim() && totals.codeError) {
         throw new Error(totals.codeError);
       }
@@ -456,19 +461,21 @@ export async function checkout(input: unknown, proofUrlArg?: string) {
       result = await runTx();
       break;
     } catch (err) {
+      const cartChanged = err instanceof CartChangedError;
+      if (cartChanged && !idempotencyKey) return { cartChanged: true as const };
       const msg = (err as Error)?.message ?? "";
       const code = (err as { code?: string })?.code;
       const detail = String((err as { detail?: unknown })?.detail ?? "") + msg;
       const isUnique = code === "23505" || /23505|duplicate|unique/i.test(msg);
-      if (!idempotencyKey || !isUnique) throw err;
-      // Lost race on the unique idempotency index: the other attempt won.
-      // Return its order instead of an error (double-click safe).
+      if (!idempotencyKey || (!isUnique && !cartChanged)) throw err;
+      // A concurrent retry may have placed the order and cleared the locked cart.
       const [existing] = await db
         .select({ id: orders.id, orderNo: orders.orderNo })
         .from(orders)
         .where(and(eq(orders.idempotencyKey, idempotencyKey), eq(orders.customerId, userId)))
         .limit(1);
       if (existing) return { orderId: existing.id, orderNo: existing.orderNo, duplicate: true as const };
+      if (cartChanged) return { cartChanged: true as const };
       // No row for our (key, customer): either our random orderNo collided
       // (retry with a fresh one) or another customer reused the same key
       // (unique index is global; lookups are per-customer). Never leak raw PG errors.

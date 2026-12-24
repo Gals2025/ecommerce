@@ -62,20 +62,32 @@ export function resolveMemberPricing(
 
 type PriceLine = PricedLine & { name: string; sku: string; productId: string; memberPrice: number };
 
+type CatalogRow = {
+  variant: Pick<typeof productVariants.$inferSelect, "id" | "sku" | "priceOverride" | "status" | "deletedAt">;
+  product: Pick<typeof products.$inferSelect, "id" | "name" | "basePrice" | "status" | "deletedAt">;
+};
+
 export function resolvePricedLinesFromCatalog(
   lines: PricedLine[],
-  variants: { id: string; productId: string; sku: string; priceOverride: number | null }[],
-  productRows: { id: string; name: string; basePrice: number }[]
+  rows: CatalogRow[]
 ): PriceLine[] {
-  const variantsById = new Map(variants.map((v) => [v.id, v]));
-  const productsById = new Map(productRows.map((p) => [p.id, p]));
-  return lines.map((l) => {
-    const v = variantsById.get(l.variantId);
-    if (!v) throw new Error(`Unknown variant ${l.variantId}`);
-    const p = productsById.get(v.productId);
-    const unit = v.priceOverride ?? p?.basePrice ?? 0;
-    return { variantId: l.variantId, unitPrice: unit, qty: l.qty, name: p?.name ?? "Item", sku: v.sku, productId: v.productId, memberPrice: unit };
+  const byVariant = new Map(rows.map((row) => [row.variant.id, row]));
+  return lines.flatMap(({ variantId, qty }) => {
+    const row = byVariant.get(variantId);
+    if (!row) return [];
+    const { variant, product } = row;
+    if (variant.status !== "active" || variant.deletedAt || product.status !== "active" || product.deletedAt) return [];
+    const unit = variant.priceOverride ?? product.basePrice;
+    return [{ variantId, qty, unitPrice: unit, name: product.name, sku: variant.sku, productId: product.id, memberPrice: unit }];
   });
+}
+
+type CartQuantity = Pick<PricedLine, "variantId" | "qty">;
+
+export function matchesReviewedCart(current: CartQuantity[], reviewed: CartQuantity[]) {
+  if (!current.length || current.length !== reviewed.length) return false;
+  const quantities = new Map(reviewed.map((line) => [line.variantId, line.qty]));
+  return current.every((line) => quantities.get(line.variantId) === line.qty);
 }
 
 // Centralized pipeline (the ONLY place discount rules execute):
@@ -93,16 +105,24 @@ export async function calculateCartTotals(opts: {
   // Re-read authoritative prices (never trust client). unitPrice stays the
   // BASE price (order snapshot original); linePrice/memberPrice resolve down
   // the pipeline.
-  let priced: PriceLine[] = [];
   const variantIds = [...new Set(opts.lines.map((l) => l.variantId))];
-  const variantRows = variantIds.length > 0
-    ? await client.select().from(productVariants).where(inArray(productVariants.id, variantIds))
-    : [];
-  const productIds = [...new Set(variantRows.map((v) => v.productId))];
-  const productRows = productIds.length > 0
-    ? await client.select().from(products).where(inArray(products.id, productIds))
-    : [];
-  priced = resolvePricedLinesFromCatalog(opts.lines, variantRows, productRows);
+  const catalog = client
+    .select({
+      variant: {
+        id: productVariants.id, sku: productVariants.sku, priceOverride: productVariants.priceOverride,
+        status: productVariants.status, deletedAt: productVariants.deletedAt,
+      },
+      product: {
+        id: products.id, name: products.name, basePrice: products.basePrice,
+        status: products.status, deletedAt: products.deletedAt,
+      },
+    })
+    .from(products)
+    .innerJoin(productVariants, eq(productVariants.productId, products.id))
+    .where(inArray(productVariants.id, variantIds));
+  // Hold both statuses stable through order creation. Cart and preview reads stay unlocked.
+  const rows = await (opts.client ? catalog.for("share") : catalog);
+  const priced = resolvePricedLinesFromCatalog(opts.lines, rows);
   const subtotal = priced.reduce((s, l) => s + l.unitPrice * l.qty, 0);
 
   // Promotion state once per calculation (scopes, rules, codes, tiers).

@@ -143,6 +143,7 @@ export type ShippingMethodCode = z.infer<typeof shippingMethodCodeSchema>;
 
 export const checkoutSchema = z.object({
   fulfillment: z.enum(["pickup", "delivery"]),
+  reviewedLines: z.array(z.object({ variantId: z.string().uuid(), qty: z.number().int().positive() })).optional(),
   shippingMethodCode: shippingMethodCodeSchema.optional(),
   addressId: z.string().uuid().optional(),
   address: phAddressSchema.optional(),
