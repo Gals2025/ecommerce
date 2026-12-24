@@ -6,10 +6,18 @@ import { PageHeader } from "@/components/admin/page-header";
 import { PageGuard } from "@/components/admin/page-guard";
 import { ExportButtons } from "@/components/admin/export-buttons";
 import { Button, buttonVariants, Input } from "@/components/ui";
+import { Badge } from "@/components/ui/badge";
 import { DbUnreachable, EmptyState } from "@/components/ui/empty-state";
 import { cn } from "@/lib/cn";
+import { isLowStock, isOutOfStock } from "@/lib/reports";
 
 export const dynamic = "force-dynamic";
+
+function StockBadge({ available, threshold }: { available: number; threshold: number | null }) {
+  if (isOutOfStock(available)) return <Badge tone="red">Out of stock</Badge>;
+  if (isLowStock(available, threshold)) return <Badge tone="yellow">Low stock</Badge>;
+  return <Badge tone="green">In stock</Badge>;
+}
 
 export default async function AdminInventory({
   searchParams,
@@ -20,7 +28,7 @@ export default async function AdminInventory({
   const q = (Array.isArray(raw.q) ? raw.q[0] : raw.q ?? "").trim();
   let rows: {
     sku: string; productName: string; locationCode: string;
-    onHand: number; reserved: number;
+    onHand: number; reserved: number; threshold: number | null;
   }[] = [];
   let totals = { onHand: 0, reserved: 0, skus: 0 };
   try {
@@ -31,6 +39,7 @@ export default async function AdminInventory({
         locationCode: inventoryLocations.code,
         onHand: inventoryBalances.onHand,
         reserved: inventoryBalances.reserved,
+        threshold: products.lowStockThreshold,
       })
       .from(inventoryBalances)
       .innerJoin(productVariants, eq(inventoryBalances.variantId, productVariants.id))
@@ -91,19 +100,26 @@ export default async function AdminInventory({
               <th className="px-3 py-2 font-medium">On hand</th>
               <th className="px-3 py-2 font-medium">Reserved</th>
               <th className="px-3 py-2 font-medium">Available</th>
+              <th className="px-3 py-2 font-medium">Status</th>
             </tr>
           </thead>
           <tbody>
-            {rows.map((r, i) => (
-              <tr key={i} className="border-t">
-                <td className="px-3 py-2">{r.productName}</td>
-                <td className="px-3 py-2 text-xs">{r.sku}</td>
-                <td className="px-3 py-2 text-xs">{r.locationCode}</td>
-                <td className="px-3 py-2">{r.onHand}</td>
-                <td className="px-3 py-2">{r.reserved}</td>
-                <td className="px-3 py-2 font-medium">{r.onHand - r.reserved}</td>
-              </tr>
-            ))}
+            {rows.map((r, i) => {
+              const available = r.onHand - r.reserved;
+              return (
+                <tr key={i} className="border-t">
+                  <td className="px-3 py-2">{r.productName}</td>
+                  <td className="px-3 py-2 text-xs">{r.sku}</td>
+                  <td className="px-3 py-2 text-xs">{r.locationCode}</td>
+                  <td className="px-3 py-2">{r.onHand}</td>
+                  <td className="px-3 py-2">{r.reserved}</td>
+                  <td className="px-3 py-2 font-medium">{available}</td>
+                  <td className="whitespace-nowrap px-3 py-2">
+                    <StockBadge available={available} threshold={r.threshold} />
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
