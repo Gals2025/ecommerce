@@ -31,6 +31,7 @@ export const ADMIN_NAV: NavSection[] = [
     items: [
       { label: "Inventory", href: "/admin/inventory" },
       { label: "By Location", href: "/admin/inventory/by-location" },
+      { label: "By Supplier", href: "/admin/inventory/by-supplier" },
       { label: "Receiving", href: "/admin/inventory/receiving" },
       { label: "Adjustments", href: "/admin/inventory/adjustments" },
       { label: "Movements", href: "/admin/inventory/movements" },

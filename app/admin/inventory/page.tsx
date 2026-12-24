@@ -68,6 +68,7 @@ export default async function AdminInventory({
       />
       <div className="mb-3 flex flex-wrap gap-2 text-sm">
         <Link href="/admin/inventory/by-location" className={cn(buttonVariants({ variant: "utility" }), "no-underline")}>By location</Link>
+        <Link href="/admin/inventory/by-supplier" className={cn(buttonVariants({ variant: "utility" }), "no-underline")}>By supplier</Link>
         <Link href="/admin/inventory/movements" className={cn(buttonVariants({ variant: "utility" }), "no-underline")}>Movement history</Link>
         <Link href="/admin/inventory/low-stock" className={cn(buttonVariants({ variant: "utility" }), "no-underline")}>Low-stock report</Link>
         <Link href="/admin/inventory/out-of-stock" className={cn(buttonVariants({ variant: "utility" }), "no-underline")}>Out-of-stock report</Link>
