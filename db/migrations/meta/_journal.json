@@ -113,6 +113,13 @@
       "when": 1792505000000,
       "tag": "0015_homepage_card_drafts",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1798106400000,
+      "tag": "0017_suppliers",
+      "breakpoints": true
     }
   ]
 }

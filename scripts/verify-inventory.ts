@@ -3,6 +3,7 @@
 // is set. Run: npx tsx scripts/verify-inventory.ts
 import { orderLockKeys } from "../lib/inventory";
 import { MOVEMENT_TYPES } from "../db/schema/inventory";
+import { receivingSchema, supplierSchema } from "../validators";
 
 let failures = 0;
 function check(name: string, cond: boolean, detail?: string) {
@@ -45,12 +46,23 @@ check("no legacy lowercase reasons", !(MOVEMENT_TYPES as readonly string[]).some
 // --- DB-free: available math -------------------------------------------------
 check("available = on_hand - reserved", 5 - 2 === 3);
 
+const supplier = supplierSchema.parse({ name: "  Court Supply  ", email: " ", phone: " 02 1234 " });
+check("supplier trims fields and normalizes missing contacts", supplier.name === "Court Supply" &&
+  supplier.email === null && supplier.phone === "02 1234" && supplier.contactPerson === null);
+check("supplier requires a name", !supplierSchema.safeParse({ name: "  " }).success);
+check("supplier rejects invalid email", !supplierSchema.safeParse({ name: "Court", email: "invalid" }).success);
+const receipt = { variantId: crypto.randomUUID(), locationId: crypto.randomUUID(), qty: 1 };
+check("receipt accepts supplier UUID or no supplier", receivingSchema.safeParse(receipt).success &&
+  receivingSchema.safeParse({ ...receipt, supplierId: null }).success &&
+  receivingSchema.safeParse({ ...receipt, supplierId: crypto.randomUUID() }).success);
+check("receipt rejects invalid supplier ID", !receivingSchema.safeParse({ ...receipt, supplierId: "test" }).success);
+
 // --- DB-backed concurrency tests ---------------------------------------------
 async function runDbTests() {
   const { db } = await import("../db/index");
-  const { inventoryBalances, inventoryLocations, inventoryMovements, products, productVariants } = await import("../db/schema/index");
+  const { inventoryBalances, inventoryLocations, inventoryMovements, products, productVariants, suppliers } = await import("../db/schema/index");
   const { reserveStock, captureStock, transferStock, decreaseStock, receiveStock } = await import("../lib/inventory");
-  const { eq, and } = await import("drizzle-orm");
+  const { eq, and, is, TransactionRollbackError } = await import("drizzle-orm");
 
   const tag = `VERIFY-${Date.now().toString(36)}`;
   const locs = await db.select().from(inventoryLocations).limit(2);
@@ -137,6 +149,21 @@ async function runDbTests() {
       ]);
       const afterRecv = (await db.select().from(inventoryBalances).where(and(eq(inventoryBalances.variantId, vid), eq(inventoryBalances.locationId, locA.id))))[0];
       check("concurrent receives sum without lost update", afterRecv.onHand === 14, `onHand=${afterRecv.onHand}`);
+
+      // Supplier changes must never rewrite the ledger. Roll back the fixture.
+      await db.transaction(async (tx) => {
+        const [source] = await tx.insert(suppliers).values({ name: tag }).returning();
+        const duplicates = await tx.insert(suppliers).values({ name: ` ${tag.toLowerCase()} ` })
+          .onConflictDoNothing().returning();
+        check("supplier name is unique across case and outer spaces", duplicates.length === 0);
+        await receiveStock(tx, vid, locA.id, 1, { supplierId: source.id, supplier: source.name });
+        await tx.update(suppliers).set({ name: `${tag}-renamed`, isActive: false }).where(eq(suppliers.id, source.id));
+        const [movement] = await tx.select().from(inventoryMovements).where(eq(inventoryMovements.supplierId, source.id));
+        check("receipt retains supplier ID and original name", movement?.variantId === vid && movement.supplier === tag);
+        tx.rollback();
+      }).catch((error) => {
+        if (!is(error, TransactionRollbackError)) throw error;
+      });
 
       // Cleanup test variant (cascades balances; movements reference variant — delete them first).
       await db.delete(inventoryMovements).where(eq(inventoryMovements.variantId, vid));

@@ -1,4 +1,4 @@
-import { db } from "@/db";
+import { db, type DbClient } from "@/db";
 import { auditLogs } from "@/db/schema";
 
 export async function audit(
@@ -6,9 +6,10 @@ export async function audit(
   action: string,
   entity: string,
   entityId: string,
-  diff?: unknown
+  diff?: unknown,
+  client: DbClient = db
 ) {
-  await db.insert(auditLogs).values({
+  await client.insert(auditLogs).values({
     actorId,
     action,
     entity,

@@ -13,6 +13,26 @@ import { sql } from "drizzle-orm";
 import { productVariants } from "./catalog";
 import { users } from "./auth";
 
+export const suppliers = pgTable(
+  "suppliers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    contactPerson: text("contact_person"),
+    phone: text("phone"),
+    email: text("email"),
+    address: text("address"),
+    notes: text("notes"),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check("suppliers_name_ck", sql`length(trim(${t.name})) > 0`),
+    uniqueIndex("suppliers_name_uidx").on(sql`lower(trim(${t.name}))`),
+  ]
+);
+
 export const inventoryLocations = pgTable(
   "inventory_locations",
   {
@@ -105,7 +125,8 @@ export const inventoryMovements = pgTable(
     reservedAfter: integer("reserved_after"), // reserved at the affected location after change
     // Receiving / provenance context (nullable; set on STOCK_RECEIVED / OPENING_STOCK)
     unitCost: integer("unit_cost"), // centavos
-    supplier: text("supplier"),
+    supplierId: uuid("supplier_id").references(() => suppliers.id),
+    supplier: text("supplier"), // Name at receipt time, including legacy free-text entries.
     reference: text("reference"),
     reason: text("reason").notNull(), // MovementType
     refType: text("ref_type"), // order|transfer|adjustment|return|receiving|product_create

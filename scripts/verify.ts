@@ -188,6 +188,10 @@ check("super admin sees settings + users", superNav.includes("/admin/settings") 
 const invNav = visibleHrefs(["INVENTORY_STAFF"]);
 check("inventory staff sees inventory, not sales/settings", invNav.includes("/admin/inventory") && !invNav.includes("/admin/orders") && !invNav.includes("/admin/settings"));
 const ordNav = visibleHrefs(["ORDER_STAFF"]);
+const supplierPath = "/admin/inventory/suppliers";
+check("supplier directory follows inventory access", invNav.includes(supplierPath) &&
+  superNav.includes(supplierPath) && visibleHrefs(["ADMIN"]).includes(supplierPath) &&
+  !ordNav.includes(supplierPath) && !visibleHrefs(["CUSTOMER"]).includes(supplierPath));
 check("order staff sees orders, not inventory/settings", ordNav.includes("/admin/orders") && !ordNav.includes("/admin/inventory") && !ordNav.includes("/admin/settings"));
 check("nav covers all spec sections", ["categories", "brands", "receiving", "movements", "locations", "payments", "returns", "promo-codes", "users"].every((seg) => superNav.some((h) => h.includes(seg))));
 const reset = passwordResetEmail("http://localhost:3000/reset-password?token=abc");

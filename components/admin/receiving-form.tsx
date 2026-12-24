@@ -1,20 +1,25 @@
 "use client";
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Input, Button, Card } from "@/components/ui";
-import { VariantPicker } from "./variant-picker";
+import { SupplierPicker, VariantPicker } from "./variant-picker";
 import { receiveStockAction } from "@/actions/inventory";
 
 export type StockOption = { id: string; sku: string; productName: string };
 export type LocOption = { id: string; code: string; name: string };
 
-export function ReceivingForm({ variants, locations }: { variants: StockOption[]; locations: LocOption[] }) {
+export function ReceivingForm({ variants, locations, suppliers }: {
+  variants: StockOption[];
+  locations: LocOption[];
+  suppliers: { id: string; name: string }[];
+}) {
   const router = useRouter();
   const [variantId, setVariantId] = useState("");
   const [locationId, setLocationId] = useState("");
   const [qty, setQty] = useState("");
   const [unitCost, setUnitCost] = useState("");
-  const [supplier, setSupplier] = useState("");
+  const [supplierId, setSupplierId] = useState("");
   const [reference, setReference] = useState("");
   const [notes, setNotes] = useState("");
   const [pending, setPending] = useState(false);
@@ -29,12 +34,18 @@ export function ReceivingForm({ variants, locations }: { variants: StockOption[]
       if (!variantId || !locationId || !Number.isInteger(q) || q <= 0) throw new Error("Variant, location, and positive quantity are required");
       const cost = unitCost.trim() === "" ? null : Math.round(Number(unitCost) * 100);
       if (cost != null && (!Number.isFinite(cost) || cost < 0)) throw new Error("Invalid unit cost");
-      await receiveStockAction({
+      const result = await receiveStockAction({
         variantId, locationId, qty: q, unitCost: cost,
-        supplier: supplier.trim() || null, reference: reference.trim() || null, notes: notes.trim() || null,
+        supplierId: supplierId || null, reference: reference.trim() || null, notes: notes.trim() || null,
       });
+      if (result.error) {
+        setError(result.error);
+        setSupplierId("");
+        router.refresh();
+        return;
+      }
       setDone(true);
-      setQty(""); setUnitCost(""); setSupplier(""); setReference(""); setNotes("");
+      setQty(""); setUnitCost(""); setSupplierId(""); setReference(""); setNotes("");
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Receiving failed");
@@ -59,7 +70,13 @@ export function ReceivingForm({ variants, locations }: { variants: StockOption[]
         </label>
         <label className={field}>Quantity *<Input value={qty} onChange={(e) => setQty(e.target.value)} inputMode="numeric" required /></label>
         <label className={field}>Unit cost (₱)<Input value={unitCost} onChange={(e) => setUnitCost(e.target.value)} inputMode="decimal" placeholder="optional" /></label>
-        <label className={field}>Supplier<Input value={supplier} onChange={(e) => setSupplier(e.target.value)} placeholder="optional" /></label>
+        <div className={field}>
+          <div className="flex justify-between gap-2">
+            Supplier
+            <Link href="/admin/inventory/suppliers" className="text-emerald-800 underline">View suppliers</Link>
+          </div>
+          <SupplierPicker suppliers={suppliers} value={supplierId} onChange={setSupplierId} disabled={pending} />
+        </div>
         <label className={field}>Reference (PO / DR no.)<Input value={reference} onChange={(e) => setReference(e.target.value)} placeholder="optional" /></label>
         <label className={`${field} sm:col-span-2`}>Notes<Input value={notes} onChange={(e) => setNotes(e.target.value)} /></label>
         {error && <p className="text-sm text-red-600 sm:col-span-2">{error}</p>}

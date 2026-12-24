@@ -18,7 +18,7 @@ export async function PageGuard({
   permission?: Permission;
   roles?: AppRole[];
   page: string;
-  children: React.ReactNode;
+  children: React.ReactNode | ((roles: AppRole[]) => React.ReactNode);
 }) {
   const session = await getStrictAdminSession().catch(() => null);
   if (!session?.user) return <div className="p-8 text-sm">Sign in required — admin session expired after 8 hours. Please log in again.</div>;
@@ -32,5 +32,5 @@ export async function PageGuard({
     await audit(session.user.id, "auth.forbidden", "auth", session.user.id, { page, held: effective }).catch(() => {});
     return <div className="p-8 text-sm">Forbidden — insufficient permissions. This attempt has been logged.</div>;
   }
-  return <>{children}</>;
+  return <>{typeof children === "function" ? children(effective) : children}</>;
 }

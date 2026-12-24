@@ -3,7 +3,8 @@ import { db } from "@/db";
 import { inventoryMovements, products, productVariants } from "@/db/schema";
 import { PageGuard } from "@/components/admin/page-guard";
 import { PageHeader } from "@/components/admin/page-header";
-import { Card } from "@/components/ui";
+import Link from "next/link";
+import { Card, buttonVariants } from "@/components/ui";
 import { DbUnreachable, EmptyState } from "@/components/ui/empty-state";
 import { formatManila } from "@/lib/datetime";
 
@@ -15,6 +16,7 @@ export default function BySupplierPage() {
       <div>
         <PageHeader
           title="Inventory by supplier"
+          actions={<Link href="/admin/inventory/suppliers" className={buttonVariants({ variant: "outline" })}>Suppliers</Link>}
           description="Total units received across all locations, including opening stock. Sales and reservations leave these totals unchanged."
         />
         <SupplierReceipts />

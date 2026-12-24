@@ -38,6 +38,7 @@ export const ADMIN_NAV: NavSection[] = [
       { label: "Low Stock", href: "/admin/inventory/low-stock" },
       { label: "Out of Stock", href: "/admin/inventory/out-of-stock" },
       { label: "Locations", href: "/admin/inventory/locations" },
+      { label: "Suppliers", href: "/admin/inventory/suppliers" },
     ],
   },
   {

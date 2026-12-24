@@ -28,6 +28,7 @@ export type MovementCtx = {
   note?: string | null;
   createdBy?: string | null;
   unitCost?: number | null;
+  supplierId?: string | null;
   supplier?: string | null;
   reference?: string | null;
 };
@@ -47,6 +48,7 @@ export async function recordMovement(
     note?: string | null;
     createdBy?: string | null;
     unitCost?: number | null;
+    supplierId?: string | null;
     supplier?: string | null;
     reference?: string | null;
   },
@@ -61,6 +63,7 @@ export async function recordMovement(
     balanceAfter: opts.balanceAfter ?? null,
     reservedAfter: opts.reservedAfter ?? null,
     unitCost: opts.unitCost ?? null,
+    supplierId: opts.supplierId ?? null,
     supplier: opts.supplier ?? null,
     reference: opts.reference ?? null,
     reason: opts.reason,

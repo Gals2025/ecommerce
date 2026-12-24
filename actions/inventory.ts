@@ -1,13 +1,11 @@
 "use server";
 
 import { db } from "@/db";
-import {
-  inventoryLocations,
-} from "@/db/schema";
-import { eq } from "drizzle-orm";
+import { inventoryLocations, suppliers } from "@/db/schema";
+import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
-import { requireAdmin, requireStaff } from "@/lib/rbac";
+import { requireAdmin, requirePermission, requireStaff } from "@/lib/rbac";
 import { audit } from "@/lib/audit";
 import {
   decreaseStock,
@@ -82,31 +80,44 @@ export async function setLocationActive(id: string, active: boolean) {
 // ---------- Receiving ----------
 
 export async function receiveStockAction(input: unknown) {
-  const session = await requireStaff();
+  const session = await requirePermission("inventory.adjust");
   const data = receivingSchema.parse(input);
   const loc = await db.select().from(inventoryLocations).where(eq(inventoryLocations.id, data.locationId)).limit(1);
   if (!loc[0]) throw new Error("Location not found");
   if (!loc[0].isActive) throw new Error("Cannot receive into an inactive location");
-  await db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
+    let supplier: string | null = null;
+    if (data.supplierId) {
+      // Hold the name and active status stable until the receipt commits.
+      const [row] = await tx.select({ name: suppliers.name }).from(suppliers)
+        .where(and(eq(suppliers.id, data.supplierId), eq(suppliers.isActive, true)))
+        .for("share");
+      if (!row) return { error: "Supplier is no longer available. Select another or leave the field blank." };
+      supplier = row.name;
+    }
+    const receipt = {
+      unitCost: data.unitCost ?? null,
+      supplierId: data.supplierId ?? null,
+      supplier,
+      reference: data.reference ?? null,
+    };
     await receiveStock(tx, data.variantId, data.locationId, data.qty, {
       movementType: "STOCK_RECEIVED",
-      unitCost: data.unitCost ?? null,
-      supplier: data.supplier ?? null,
-      reference: data.reference ?? null,
+      ...receipt,
       refType: "receiving",
       note: data.notes ?? null,
       createdBy: session.user.id,
     });
+    await audit(session.user.id, "inventory.receive", "variants", data.variantId, {
+      locationId: data.locationId, qty: data.qty, ...receipt,
+    }, tx);
+    return { error: null };
   });
-  await audit(session.user.id, "inventory.receive", "variants", data.variantId, {
-    locationId: data.locationId,
-    qty: data.qty,
-    unitCost: data.unitCost ?? null,
-    supplier: data.supplier ?? null,
-    reference: data.reference ?? null,
-  });
+  if (result.error) return result;
   revalidatePath("/admin/inventory");
-  return true;
+  revalidatePath("/admin/inventory/by-supplier");
+  revalidatePath("/admin/inventory/movements");
+  return result;
 }
 
 // ---------- Adjustments ----------

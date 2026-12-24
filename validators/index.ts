@@ -453,12 +453,25 @@ export const locationSchema = z.object({
 });
 export type LocationInput = z.infer<typeof locationSchema>;
 
+const optionalSupplierField = (max: number) =>
+  z.string().trim().max(max).nullish().transform((value) => value || null);
+
+export const supplierSchema = z.object({
+  name: z.string().trim().min(1, "Supplier name is required").max(200),
+  contactPerson: optionalSupplierField(200),
+  phone: optionalSupplierField(50),
+  email: optionalSupplierField(254).pipe(z.email("Enter a valid email address").nullable()),
+  address: optionalSupplierField(500),
+  notes: optionalSupplierField(1000),
+});
+export type SupplierInput = z.infer<typeof supplierSchema>;
+
 export const receivingSchema = z.object({
   variantId: z.string().uuid(),
   locationId: z.string().uuid(),
   qty: z.number().int().positive().max(100000),
   unitCost: z.number().int().min(0).nullable().optional(), // centavos
-  supplier: z.string().max(200).nullable().optional(),
+  supplierId: z.string().uuid().nullable().optional(),
   reference: z.string().max(200).nullable().optional(),
   notes: z.string().max(500).nullable().optional(),
 });
